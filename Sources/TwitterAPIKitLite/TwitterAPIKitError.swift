@@ -1,0 +1,246 @@
+import Foundation
+
+public enum TwitterAPIKitError: Error {
+    case requestFailed(reason: RequestFailureReason)
+    public enum RequestFailureReason {
+        case invalidURL(url: String)
+        case invalidParameter(parameter: [String: Any], cause: String)
+
+        case cannotEncodeStringToData(string: String)
+        case jsonSerializationFailed(obj: Any)
+    }
+
+    case responseFailed(reason: ResponseFailureReason)
+    public enum ResponseFailureReason {
+        case invalidResponse(error: Error?)
+        case unacceptableStatusCode(statusCode: Int, error: TwitterAPIErrorResponse, rateLimit: TwitterRateLimit?)
+    }
+
+    case responseSerializeFailed(reason: ResponseSerializationFailureReason)
+    public enum ResponseSerializationFailureReason {
+        case jsonSerializationFailed(error: Error)
+        case jsonDecodeFailed(error: Error)
+        case cannotConvert(data: Data, toTypeName: String)
+    }
+
+    case uploadMediaFailed(reason: UploadMediaFailureReason)
+    public enum UploadMediaFailureReason {
+        case processingFailed(error: UploadMediaError)
+    }
+
+    case unkonwn(error: Error)
+
+    public init(error: Error) {
+        if let error = error as? TwitterAPIKitError {
+            self = error
+        } else {
+            self = .unkonwn(error: error)
+        }
+    }
+}
+
+extension TwitterAPIKitError {
+    public var isRequestFailed: Bool {
+        if case .requestFailed = self { return true }
+        return false
+    }
+
+    public var isResponseFailed: Bool {
+        if case .responseFailed = self { return true }
+        return false
+    }
+
+    public var isResponseSerializeFailed: Bool {
+        if case .responseSerializeFailed = self { return true }
+        return false
+    }
+
+    public var isUploadMediaFailed: Bool {
+        if case .uploadMediaFailed = self { return true }
+        return false
+    }
+
+    public var isUnkonwn: Bool {
+        if case .unkonwn = self { return true }
+        return false
+    }
+
+    public var underlyingError: Error? {
+        switch self {
+        case let .requestFailed(reason):
+            return reason.underlyingError
+        case let .responseFailed(reason):
+            return reason.underlyingError
+        case let .responseSerializeFailed(reason):
+            return reason.underlyingError
+        case let .uploadMediaFailed(reason):
+            return reason.underlyingError
+        case let .unkonwn(error):
+            return error
+        }
+    }
+
+    public var isCancelled: Bool {
+        guard let error = underlyingError as? URLError else {
+            return false
+        }
+        return error.code == .cancelled
+    }
+}
+
+extension TwitterAPIKitError {
+    public struct UploadMediaError: Decodable, Error {
+        public let code: Int
+        public let name: String
+        public let message: String
+
+        public init(code: Int, name: String, message: String) {
+            self.code = code
+            self.name = name
+            self.message = message
+        }
+    }
+}
+
+extension TwitterAPIKitError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case let .requestFailed(reason):
+            return reason.localizedDescription
+        case let .responseFailed(reason):
+            return reason.localizedDescription
+        case let .responseSerializeFailed(reason):
+            return reason.localizedDescription
+        case let .uploadMediaFailed(reason):
+            return reason.localizedDescription
+        case let .unkonwn(error):
+            return error.localizedDescription
+        }
+    }
+}
+
+extension TwitterAPIKitError.UploadMediaError: LocalizedError {
+    public var errorDescription: String? {
+        "\(name)[code:\(code)]: \(message)"
+    }
+}
+
+extension TwitterAPIKitError.RequestFailureReason {
+    public var localizedDescription: String {
+        switch self {
+        case let .invalidURL(url):
+            return "URL is not valid: \(url)"
+        case let .invalidParameter(parameter, cause):
+            return "Parameter is not valid: \(parameter), cause: \(cause)"
+        case let .cannotEncodeStringToData(string):
+            return "Could not encode \"\(string)\""
+        case let .jsonSerializationFailed(obj):
+            return "JSON could not be serialized. May be invalid object \(String(describing: obj))"
+        }
+    }
+
+    public var underlyingError: Error? {
+        switch self {
+        case .invalidURL,
+             .invalidParameter,
+             .cannotEncodeStringToData,
+             .jsonSerializationFailed:
+            return nil
+        }
+    }
+}
+
+extension TwitterAPIKitError.ResponseFailureReason {
+    public var localizedDescription: String {
+        switch self {
+        case let .invalidResponse(error: error):
+            if let error {
+                return "Response is invalid: \(error.localizedDescription)"
+            }
+            return "Response is invalid"
+        case let .unacceptableStatusCode(statusCode, error: error, rateLimit: _):
+            return "Response status code was unacceptable: \(statusCode) with message: \(error.message)"
+        }
+    }
+
+    public var underlyingError: Error? {
+        switch self {
+        case let .invalidResponse(error: error):
+            return error
+        case .unacceptableStatusCode(statusCode: _, error: _, rateLimit: _):
+            return nil
+        }
+    }
+
+    /// A status code in the case of unacceptableStatusCode.
+    public var statusCode: Int? {
+        if case .unacceptableStatusCode(statusCode: let statusCode, error: _, rateLimit: _) = self {
+            return statusCode
+        }
+        return nil
+    }
+
+    /// A rate limit in the case of unacceptableStatusCode.
+    public var rateLimit: TwitterRateLimit? {
+        if case .unacceptableStatusCode(statusCode: _, error: _, rateLimit: let rateLimit) = self {
+            return rateLimit
+        }
+        return nil
+    }
+}
+
+extension TwitterAPIKitError.ResponseSerializationFailureReason {
+    public var localizedDescription: String {
+        switch self {
+        case let .jsonSerializationFailed(error):
+            return "Response could not be serialized because of error:\n\(error.localizedDescription)"
+        case let .jsonDecodeFailed(error):
+            return "Response could not be decoded because of error:\n\(error.localizedDescription)"
+        case .cannotConvert(data: _, let toTypeName):
+            return "Response could not convert to \"\(toTypeName)\""
+        }
+    }
+
+    public var underlyingError: Error? {
+        switch self {
+        case let .jsonSerializationFailed(error: error),
+             let .jsonDecodeFailed(error: error):
+            return error
+        case .cannotConvert:
+            return nil
+        }
+    }
+}
+
+extension TwitterAPIKitError.UploadMediaFailureReason {
+    public var localizedDescription: String {
+        switch self {
+        case let .processingFailed(error):
+            return error.message
+        }
+    }
+
+    public var underlyingError: Error? {
+        switch self {
+        case let .processingFailed(error: error):
+            return error
+        }
+    }
+}
+
+extension TwitterAPIKitError {
+    public var requestFailureReason: RequestFailureReason? {
+        guard case let .requestFailed(reason: reason) = self else { return nil }
+        return reason
+    }
+
+    public var responseFailureReason: ResponseFailureReason? {
+        guard case let .responseFailed(reason) = self else { return nil }
+        return reason
+    }
+
+    public var responseSerializationFailureReason: ResponseSerializationFailureReason? {
+        guard case let .responseSerializeFailed(reason) = self else { return nil }
+        return reason
+    }
+}
